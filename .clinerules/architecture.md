@@ -74,7 +74,7 @@ import { Actions, Alert, Button, Card, PageHeader } from '../components/ui';
 ```
 
 Current kit: `Actions, Alert, Button, Card, DataTable, ErrorText, Field, Hint, JsonBlock,
-PageHeader, SelectInput, Summary, TableWrap, TextInput` (+ shared `ui.css`).
+Modal, PageHeader, QuickMenu, SelectInput, Summary, TableWrap, TextInput` (+ shared `ui.css`).
 Add new generic primitives there and export them from `index.js`; page-specific
 components stay in the page folder.
 

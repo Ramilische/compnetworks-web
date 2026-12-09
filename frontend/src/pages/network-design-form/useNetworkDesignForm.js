@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { buildPayload, sendScheme } from './api.js';
 import {
     API_URL,
@@ -34,8 +35,9 @@ export default function useNetworkDesignForm() {
     const [packetSizeKb, setPacketSizeKbState] = useState(DEFAULT_PACKET_SIZE_KB.toString());
 
     const [errors, setErrors] = useState({});
-    const [payload, setPayload] = useState(null);
     const [sendError, setSendError] = useState(null);
+
+    const navigate = useNavigate();
 
     const clearError = (key) =>
         setErrors((prev) => {
@@ -49,7 +51,6 @@ export default function useNetworkDesignForm() {
 
     const updateSchemeName = (value) => {
         setSchemeName(value);
-        setPayload(null);
         clearError('schemeName');
     };
 
@@ -60,7 +61,6 @@ export default function useNetworkDesignForm() {
             if (prev.length >= MAX_NODES) return prev;
             return [...prev, makeNode(nextNodeName(prev))];
         });
-        setPayload(null);
     };
 
     const removeNode = (id) => {
@@ -74,12 +74,10 @@ export default function useNetworkDesignForm() {
             }
             return next;
         });
-        setPayload(null);
     };
 
     const updateNode = (id, field, value) => {
         setNodes((prev) => prev.map((n) => (n.id === id ? { ...n, [field]: value } : n)));
-        setPayload(null);
     };
 
     /* ---------------- КАНАЛЫ ---------------- */
@@ -91,7 +89,6 @@ export default function useNetworkDesignForm() {
 
     const updateChannel = (id, field, value) => {
         setChannels((prev) => prev.map((c) => (c.id === id ? { ...c, [field]: value } : c)));
-        setPayload(null);
     };
 
     /* ---------------- ВАРИАНТЫ УК ---------------- */
@@ -105,14 +102,12 @@ export default function useNetworkDesignForm() {
 
     const updateNodeType = (id, field, value) => {
         setNodeTypes((prev) => prev.map((t) => (t.id === id ? { ...t, [field]: value } : t)));
-        setPayload(null);
     };
 
     /* ---------------- ТРАФИК ---------------- */
 
     const updatePacketSizeKb = (value) => {
         setPacketSizeKbState(value);
-        setPayload(null);
         clearError('packetSizeKb');
     };
 
@@ -120,7 +115,6 @@ export default function useNetworkDesignForm() {
         const key = pairKey(aId, bId);
         setTraffic((prev) => ({ ...prev, [key]: value }));
         clearError(`traffic-${key}`);
-        setPayload(null);
     };
 
     /* ---------------- ОТПРАВКА / СБРОС ---------------- */
@@ -131,7 +125,6 @@ export default function useNetworkDesignForm() {
         setErrors(errs);
 
         if (Object.keys(errs).length > 0) {
-            setPayload(null);
             return;
         }
 
@@ -148,9 +141,8 @@ export default function useNetworkDesignForm() {
 
         try {
             await sendScheme(result);
-            setPayload(result);
+            navigate(`/edit-scheme/${result.schemeName}`);
         } catch (err) {
-            setPayload(null);
             setSendError(
                 `Не удалось отправить данные на сервер (${API_URL}): ${err.message}`
             );
@@ -165,7 +157,6 @@ export default function useNetworkDesignForm() {
         setTraffic({});
         setTrafficUnit('Мбит/с');
         setErrors({});
-        setPayload(null);
         setSendError(null);
     };
 
@@ -194,7 +185,6 @@ export default function useNetworkDesignForm() {
         updatePacketSizeKb,
         errors,
         clearError,
-        payload,
         sendError,
         hasErrors,
         handleSubmit,

@@ -130,4 +130,3 @@ async def update_scheme(request: Request):
         return JSONResponse(content={'message': 'Update failed'}, status_code=400)
 
     return JSONResponse(content={'message': 'Success'}, status_code=200)
-

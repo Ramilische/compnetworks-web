@@ -259,6 +259,25 @@ export default function useEditScheme(schemeName) {
         setDraftError(null);
     }, [scheme, selectedIndex, menuAction, draft]);
 
+    // Установить значение ячейки traffic.matrix[i][j] (и симметрично matrix[j][i]).
+    const setTrafficValue = useCallback((i, j, value) => {
+        if (!scheme) return;
+        const num = Number(value);
+        if (!Number.isFinite(num) || num < 0) {
+            setDraftError('Значение трафика должно быть числом ≥ 0');
+            return;
+        }
+        const matrix = (scheme.traffic?.matrix || []).map((row) => [...row]);
+        matrix[i][j] = num;
+        matrix[j][i] = num;
+        setScheme((prev) => ({
+            ...prev,
+            traffic: { ...prev.traffic, matrix },
+        }));
+        setDirty(true);
+        setDraftError(null);
+    }, [scheme]);
+
     // Удалить выбранный узел (с поправкой на каналы и traffic.matrix)
     const confirmDelete = useCallback(() => {
         if (!scheme || selectedIndex === null) return;
@@ -385,5 +404,6 @@ export default function useEditScheme(schemeName) {
         cancelChannelAction,
         applyChannelAction,
         confirmDeleteChannel,
+        setTrafficValue,
     };
 }

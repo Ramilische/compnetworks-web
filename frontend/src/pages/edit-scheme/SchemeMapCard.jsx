@@ -81,7 +81,7 @@ export default function SchemeMapCard({
 
     return (
         <Card
-            title="Карта сети"
+            title="Топология сети"
             action={
                 <span className="es-map__caption">
                     {isCreateNode

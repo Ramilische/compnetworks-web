@@ -244,13 +244,20 @@ export function updateChannelAt(scheme, index, patch) {
 /**
  * Возвращает копию схемы с добавленным узлом.
  * name — имя узла, x/y — координаты, typeId — id типа узла.
+ * Также расширяет traffic.matrix новой строкой и столбцом из нулей,
+ * чтобы матрица осталась согласованной с узлами.
  */
 export function addNode(scheme, name, x, y, typeId) {
+    const nodes = scheme.nodes || [];
+    const n = nodes.length;
+    const matrix = (scheme.traffic?.matrix || []);
+    // Каждой существующей строке добавляем столбец из нулей
+    const newMatrix = matrix.map((row) => [...row, 0]);
+    // Добавляем новую строку из n+1 нулей (диагональ — 0)
+    newMatrix.push(Array(n + 1).fill(0));
     return {
         ...scheme,
-        nodes: [
-            ...(scheme.nodes || []),
-            { name, x, y, typeId },
-        ],
+        nodes: [...nodes, { name, x, y, typeId }],
+        traffic: { ...scheme.traffic, matrix: newMatrix },
     };
 }

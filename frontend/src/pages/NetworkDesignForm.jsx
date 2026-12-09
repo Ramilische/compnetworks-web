@@ -1,6 +1,5 @@
-import { Actions, Button, Field, Hint, PageHeader, TextInput } from '../components/ui';
+import { Actions, Alert, Button, Field, Hint, PageHeader, TextInput } from '../components/ui';
 import ChannelsCard from './network-design-form/ChannelsCard.jsx';
-import FormResult from './network-design-form/FormResult.jsx';
 import NodeTypesCard from './network-design-form/NodeTypesCard.jsx';
 import NodesCard from './network-design-form/NodesCard.jsx';
 import SchemeNameCard from './network-design-form/SchemeNameCard.jsx';
@@ -38,9 +37,7 @@ export default function NetworkDesignForm() {
         updatePacketSizeKb,
         errors,
         clearError,
-        payload,
         sendError,
-        hasErrors,
         handleSubmit,
         handleReset,
     } = useNetworkDesignForm();
@@ -121,8 +118,8 @@ export default function NetworkDesignForm() {
                 </Button>
             </Actions>
 
-            {/* ---------- РЕЗУЛЬТАТ / ОШИБКИ ---------- */}
-            <FormResult hasErrors={hasErrors} sendError={sendError} payload={payload} />
+            {/* ---------- ОШИБКИ ---------- */}
+            <Alert>{sendError}</Alert>
         </form>
     );
 }

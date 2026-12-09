@@ -5,6 +5,7 @@ import Toolbar from './edit-scheme/Toolbar.jsx';
 import ChannelsCard from './edit-scheme/ChannelsCard.jsx';
 import NodesCard from './edit-scheme/NodesCard.jsx';
 import SchemeMapCard from './edit-scheme/SchemeMapCard.jsx';
+import TrafficMatrixCard from './edit-scheme/TrafficMatrixCard.jsx';
 import useEditScheme from './edit-scheme/useEditScheme.js';
 import './styles/EditScheme.css';
 
@@ -54,12 +55,13 @@ export default function EditScheme() {
         cancelChannelAction,
         applyChannelAction,
         confirmDeleteChannel,
+        setTrafficValue,
     } = useEditScheme(schemeName);
 
     return (
         <div className="es">
             <PageHeader
-                title={`Схема «${schemeName}»`}
+                title={`Топология сети «${schemeName}»`}
                 subtitle="Кликните по узлу на карте, чтобы изменить его или удалить"
             />
 
@@ -131,6 +133,11 @@ export default function EditScheme() {
                         channels={scheme.channels}
                         nodes={scheme.nodes}
                         channelTypes={scheme.channelTypes}
+                    />
+                    <TrafficMatrixCard
+                        nodes={scheme.nodes}
+                        traffic={scheme.traffic}
+                        onCellChange={setTrafficValue}
                     />
                 </>
             )}

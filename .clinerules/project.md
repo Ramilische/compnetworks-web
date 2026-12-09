@@ -61,6 +61,7 @@ Built by `buildPayload()` in `frontend/src/pages/network-design-form/api.js`:
 ```json
 {
   "schemeName": "My scheme",
+  "packetSizeKb": 32,
   "nodes": [{ "name": "УК1", "x": 10, "y": 20, "typeId": 1 }],
   "channelTypes": [{ "id": 1, "name": "...", "bandwidth": 100, "pricePerMeter": 5 }],
   "channels": [{ "from": 0, "to": 1, "typeId": 1 }],
@@ -93,10 +94,11 @@ Done:
   only** (dirty flag + «Сбросить изменения» re-fetches); deleting a node also drops its
   channels and its row/column in `traffic.matrix` (helpers `updateNodeAt`/`deleteNodeAt`
   in `edit-scheme/constants.js`).
+- Edit-scheme page step 3: «Сохранить» button (visible while dirty, disabled while saving)
+  posts the scheme to `POST /update-scheme`; success alert on 200, error alert otherwise.
+  Payload falls back to the route's `schemeName` if the loaded object lacks it.
 
 Planned:
-- Finish/robustify the backend.
-- Edit-scheme page steps 3+:
+- Edit-scheme page steps 4+:
   - add links (channels) between nodes,
-  - save via `POST /update-scheme` (wire the dirty state to a «Сохранить» button),
   - redirect from scheme creation to the edit page (instead of showing raw JSON).

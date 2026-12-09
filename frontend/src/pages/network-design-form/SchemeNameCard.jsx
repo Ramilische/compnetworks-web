@@ -6,9 +6,9 @@ import { Card, Hint, TextInput } from '../../components/ui';
  */
 export default function SchemeNameCard({ value, error, onChange }) {
     return (
-        <Card title="Название схемы">
+        <Card title="Название сети">
             <TextInput
-                placeholder="Например: Схема сети 2 этажа"
+                placeholder="Например: Топология сети 2 этажа"
                 value={value}
                 error={error}
                 onChange={(e) => onChange(e.target.value)}

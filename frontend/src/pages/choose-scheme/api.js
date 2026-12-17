@@ -25,7 +25,8 @@ export async function fetchSchemeList() {
 
 /**
  * Загружает содержимое схемы по её имени (файл nodes.json внутри папки).
- * Возвращает данные схемы (schemeName, nodes, channels, channelTypes, nodeTypes, traffic).
+ * Возвращает данные схемы (schemeName, nodes, channels, channelTypes, nodeTypes,
+ * traffic, а также сохранённые routeResult/flowResult, если они есть).
  */
 export async function fetchScheme(schemeName) {
     const url = `${GET_SCHEME_URL}?scheme_name=${encodeURIComponent(schemeName)}`;

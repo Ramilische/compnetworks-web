@@ -17,9 +17,15 @@ npm run preview    # preview the production build
 Backend (run inside `backend/`):
 
 ```bash
-uv run app         # uvicorn on 127.0.0.1:1234 with --reload (console script)
+uv run app         # uvicorn on 127.0.0.1:1234 with --reload (console script, dev only)
 uv run tests       # pytest: API tests in backend/tests/ (TestClient, tmp storage)
 ```
+
+Deployment (server, nginx, systemd, Docker) is documented in `DEPLOY.md`. The site is
+served under `/compnetworks/`; production frontend builds pick up
+`VITE_BASE_PATH=/compnetworks/` and `VITE_API_URL=/compnetworks/api/` from
+`frontend/.env.production`. `npm run dev` still uses `/` and the localhost backend.
+Never use `uv run app` (reload) in production.
 
 The backend venv is uv-managed (`backend/.venv`, Python 3.14) and dependencies live in
 `backend/pyproject.toml` (locked in `backend/uv.lock` — commit the lockfile). To add a

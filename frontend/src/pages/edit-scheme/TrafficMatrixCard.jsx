@@ -1,8 +1,37 @@
+import { useState } from 'react';
 import { Card, Hint, TextInput } from '../../components/ui';
 
 /**
+ * Ячейка матрицы трафика. Если в ячейке 0, при получении фокуса поле
+ * очищается, чтобы ввод нового числа не превращал «0» в «09».
+ * Пока поле в фокусе, показываем собственный текст draft (а не число из
+ * схемы) — так промежуточный ввод не затирается перерисовкой.
+ */
+function TrafficCellInput({ value, onChange }) {
+    const [draft, setDraft] = useState(null);
+
+    return (
+        <TextInput
+            type="number"
+            min="0"
+            step="any"
+            value={draft !== null ? draft : value}
+            onFocus={() => {
+                if (Number(value) === 0) setDraft('');
+            }}
+            onChange={(event) => {
+                const next = event.target.value;
+                setDraft(next);
+                onChange(next);
+            }}
+            onBlur={() => setDraft(null)}
+        />
+    );
+}
+
+/**
  * Карточка с матрицей трафика между всеми парами узлов.
- * Izznaчение matrix[i][j] — интенсивность трафика от узла i к узлу j.
+ * Значение matrix[i][j] — интенсивность трафика от узла i к узлу j.
  * Матрица симметрична: редактирование ячейки (i, j) меняет также (j, i).
  * Диагональ — «—» (трафик узла сам в себя не считается).
  * onCellChange(i, j, value) вызывается при изменении любой ячейки.
@@ -57,13 +86,10 @@ export default function TrafficMatrixCard({
                                 const value = matrix[i]?.[j] ?? 0;
                                 return (
                                     <td key={j} className="tm__cell">
-                                        <TextInput
-                                            type="number"
-                                            min="0"
-                                            step="any"
+                                        <TrafficCellInput
                                             value={value}
-                                            onChange={(e) =>
-                                                onCellChange(i, j, e.target.value)
+                                            onChange={(next) =>
+                                                onCellChange(i, j, next)
                                             }
                                         />
                                     </td>

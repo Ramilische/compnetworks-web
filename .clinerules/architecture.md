@@ -5,6 +5,7 @@ Monorepo with two independent apps:
 ```
 compnetworks-web/
 ├── frontend/          # React SPA (Vite)
+│   ├── .env.production # VITE_BASE_PATH=/compnetworks/, VITE_API_URL=/compnetworks/api/
 │   ├── index.html
 │   ├── vite.config.js
 │   └── src/
@@ -12,9 +13,16 @@ compnetworks-web/
 │   ├── main.py        # compat shim → app.cli (python main.py still works)
 │   ├── app/
 │   │   ├── main.py    # FastAPI app + endpoints
+│   │   ├── production.py # app.main + SPA static serving (FRONTEND_DIST) for Docker
 │   │   ├── cli.py     # dev-server entry (console script `uv run app`)
 │   │   └── schemes/   # JSON storage (per client host)
 │   └── tests/         # pytest API tests (TestClient, storage → tmp dirs)
+├── deploy/
+│   ├── nginx/         # ramilische.ru.conf (static + /api proxy) and .docker.conf (container proxy)
+│   └── systemd/       # compnetworks-web.service (production backend unit)
+├── Dockerfile         # multi-stage: frontend build + Python runtime (API + SPA on :8000)
+├── .dockerignore
+├── DEPLOY.md          # deployment instructions (Russian)
 └── README.md          # project overview (Russian)
 ```
 
@@ -81,8 +89,16 @@ components stay in the page folder.
 ### API layer
 
 - Base URL single source of truth: `API_URL` in
-  `src/pages/network-design-form/constants.js` (`http://localhost:1234/api/`).
-  Other pages import it (see `choose-scheme/constants.js`) — never hardcode the URL elsewhere.
+  `src/pages/network-design-form/constants.js`. It reads `import.meta.env.VITE_API_URL`
+  and falls back to `http://localhost:1234/api/` (dev). Production builds use the
+  relative `/compnetworks/api/` from `frontend/.env.production` (or an explicit
+  `VITE_API_URL`). Other pages import it (see `choose-scheme/constants.js`) — never
+  hardcode the URL elsewhere.
+- Production build base path comes from `VITE_BASE_PATH` via Vite config
+  (`base: '/compnetworks/'`); `BrowserRouter` gets its basename from
+  `import.meta.env.BASE_URL` (stripped of the trailing slash). In dev the base is `/`.
+  The nginx config maps external `/compnetworks/api/...` to backend `/api/...` and
+  serves the SPA under `/compnetworks/...`.
 - `api.js` per page: one shared `unwrap(response)` helper pattern — parse JSON, throw
   `Error(data.message || <status text>)` when `response.ok` is false.
 - Build request payloads in pure functions (`buildPayload`) so they are testable and
@@ -107,6 +123,26 @@ Navigation between pages uses `useNavigate()` from `react-router-dom`.
   meaningful `message` on errors; frontend surfaces it directly to the user.
 - Docstrings and inline comments in **Russian** (existing style), endpoint docstrings
   explain purpose.
+
+## Deployment
+
+- Production instructions: `DEPLOY.md`. The site is mounted under `/compnetworks/`.
+  Two variants: (1) nginx serves `frontend/dist` under `/compnetworks/`, proxies
+  `/compnetworks/api/` to a systemd-run uvicorn (`/api/` on `127.0.0.1:1234`);
+  (2) a multi-stage `Dockerfile` builds frontend + backend and runs
+  `app.production:app` on port 8000; host nginx strips `/compnetworks/` and proxies
+  `/compnetworks/...` to the container root.
+- `backend/app/production.py` mounts the built SPA via Starlette `StaticFiles` (SPA
+  fallback to `index.html`, `/api/` paths excluded) when `FRONTEND_DIST` points to the
+  build output. It is used in the Docker image; the bare-metal nginx variant keeps
+  running `app.main:app` and lets nginx serve static files.
+- Never use `uv run app` (`reload=True`) in production; use `.venv/bin/uvicorn` without
+  `--reload`. Production uvicorn runs with `--proxy-headers` so `X-Forwarded-For`
+  reaches `request.client.host` (schemes are stored per client host); nginx overwrites
+  that header from `$remote_addr`.
+- In Docker, persist `backend/app/schemes` via a volume. Production builds use the
+  relative `/compnetworks/api/` (same origin), so CORS is only needed for local
+  development.
 
 ## Code style
 

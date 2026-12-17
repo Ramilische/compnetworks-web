@@ -1,6 +1,21 @@
 import { useCallback, useEffect, useState } from 'react';
 import { fetchScheme, updateScheme } from './api.js';
 import { deleteNodeAt, updateNodeAt, addChannel, removeChannel, computeTree, addNode, nextNodeName, defaultNodeTypeId, updateChannelAt } from './constants.js';
+import {
+    DEFAULT_DELAY_MODEL,
+    autoAssignChannelTypes,
+    buildChannelGraph,
+    buildRouteFromChannels,
+    computeAverageDelay,
+    computeCapacityReport,
+    computeCost,
+    computeDelays,
+    computeFlows,
+    computeRoutes,
+    isValidFlowResult,
+    isValidRouteResult,
+    replaceRouteInResult,
+} from './calculations.js';
 
 /**
  * Состояние страницы «Редактирование схемы».
@@ -11,7 +26,22 @@ import { deleteNodeAt, updateNodeAt, addChannel, removeChannel, computeTree, add
  * Редактирование: выбор узла на карте + контекстное меню с действиями
  * (изменить тип / имя / координаты, удалить). Изменения применяются
  * только в памяти — флаг dirty показывает, что схема не сохранена
- * на сервер (сохранение появится в следующем шаге).
+ * на сервер.
+ *
+ * Расчёты: calculateRoutes строит маршруты по текущей схеме, calculateFlows —
+ * потоки в каналах по актуальным маршрутам и трафику, assignBandwidths —
+ * автоматически подбирает типы каналов по потокам. Задержки в каналах и узлах
+ * вычисляются на лету из актуальных маршрутов, потоков, типов и выбранной
+ * модели СМО; там же производно считаются средняя задержка по сети и
+ * стоимость. В схеме расчёты задержек, средней задержки и стоимости не
+ * сохраняются. Результаты маршрутов и потоков
+ * привязаны к объекту схемы (потоки — ещё и к объекту маршрутов) и становятся
+ * устаревшими при изменениях; смена типов каналов и типа/имени узла их не
+ * сбрасывает. Актуальные результаты сохраняются в полях routeResult/flowResult
+ * кнопкой «Сохранить» и загружаются при открытии схемы.
+ *
+ * Маршруты можно редактировать вручную: изменяется путь выбранной пары,
+ * маршрут помечается manual, а потоки после этого требуют пересчёта.
  */
 export default function useEditScheme(schemeName) {
     const [scheme, setScheme] = useState(null);
@@ -42,6 +72,32 @@ export default function useEditScheme(schemeName) {
     const [saveError, setSaveError] = useState(null);
     const [saved, setSaved] = useState(false);
 
+    // Результат расчёта маршрутов: { schemeRef, result, error } или null.
+    // schemeRef — объект схемы, для которого выполнялся расчёт: любое
+    // редактирование создаёт новый объект схемы, поэтому расчёт устаревает
+    // сам собой, без правки всех обработчиков изменений.
+    const [routesState, setRoutesState] = useState(null);
+
+    // Результат расчёта потоков: { schemeRef, routesRef, result, error } или null.
+    // routesRef — объект routeResult, для которого считались потоки: при
+    // пересчёте маршрутов создаётся новый объект, и потоки устаревают.
+    const [flowState, setFlowState] = useState(null);
+
+    // Уведомление об автоматическом назначении пропускных способностей:
+    // { schemeRef, flowsRef, variant: 'success' | 'error', message } или null.
+    // Привязано к текущим схеме и потокам, чтобы скрываться при их изменении.
+    const [bandwidthNotice, setBandwidthNotice] = useState(null);
+
+    // Выбранная модель задержек (M/M/1 или M/D/1) — настройка страницы,
+    // в схему не сохраняется.
+    const [delayModel, setDelayModel] = useState(DEFAULT_DELAY_MODEL);
+
+    // Ручное редактирование маршрута: { routeIndex, nodes, channels, error } или null
+    const [routeEditor, setRouteEditor] = useState(null);
+
+    // Подтверждение пересчёта при наличии ручных маршрутов
+    const [routeRecalcConfirm, setRouteRecalcConfirm] = useState(false);
+
     // Закрыть меню, снять выделение и очистить черновик
     const closeMenu = useCallback(() => {
         setSelectedIndex(null);
@@ -63,6 +119,41 @@ export default function useEditScheme(schemeName) {
             fetchScheme(schemeName)
                 .then((content) => {
                     setScheme(content || null);
+
+                    // Сохранённые маршруты показываем сразу после открытия —
+                    // без пересчёта, только если они согласованы с топологией.
+                    const savedRoutes =
+                        content && isValidRouteResult(content.routeResult, content)
+                            ? content.routeResult
+                            : null;
+
+                    // Потоки загружаем только вместе с валидными маршрутами
+                    // и только если они согласованы с трафиком и маршрутами.
+                    const savedFlows =
+                        savedRoutes &&
+                        isValidFlowResult(content.flowResult, content, savedRoutes)
+                            ? content.flowResult
+                            : null;
+
+                    setRoutesState(
+                        savedRoutes
+                            ? { schemeRef: content, result: savedRoutes, error: null }
+                            : null
+                    );
+                    setFlowState(
+                        savedFlows
+                            ? {
+                                  schemeRef: content,
+                                  routesRef: savedRoutes,
+                                  result: savedFlows,
+                                  error: null,
+                              }
+                            : null
+                    );
+
+                    setBandwidthNotice(null);
+                    setRouteEditor(null);
+                    setRouteRecalcConfirm(false);
                     setError(content ? null : 'пустой ответ сервера');
                     closeMenu();
                     setDirty(false);
@@ -71,6 +162,11 @@ export default function useEditScheme(schemeName) {
                 })
                 .catch((err) => {
                     setScheme(null);
+                    setRoutesState(null);
+                    setFlowState(null);
+                    setBandwidthNotice(null);
+                    setRouteEditor(null);
+                    setRouteRecalcConfirm(false);
                     setError(`Не удалось загрузить схему «${schemeName}»: ${err.message}`);
                 })
                 .finally(() => setLoading(false)),
@@ -87,6 +183,27 @@ export default function useEditScheme(schemeName) {
         setLoading(true);
         applyScheme();
     }, [applyScheme]);
+
+    // Применить схему, изменённую без изменения топологии и трафика (типы
+    // каналов, тип/имя узла). Такие правки не влияют на маршруты и потоки,
+    // поэтому переносим актуальные результаты на новый объект схемы.
+    const applyNonTopologyScheme = useCallback(
+        (nextScheme) => {
+            setScheme(nextScheme);
+            setRoutesState((state) =>
+                state && state.schemeRef === scheme
+                    ? { ...state, schemeRef: nextScheme }
+                    : state
+            );
+            setFlowState((state) =>
+                state && state.schemeRef === scheme
+                    ? { ...state, schemeRef: nextScheme }
+                    : state
+            );
+            return nextScheme;
+        },
+        [scheme]
+    );
 
     // Escape закрывает меню: setState — внутри обработчика события, не в эффекте
     useEffect(() => {
@@ -252,12 +369,408 @@ export default function useEditScheme(schemeName) {
             return;
         }
 
-        setScheme((prev) => updateNodeAt(prev, selectedIndex, { name, typeId: draft.typeId, x, y }));
+        const current = scheme.nodes[selectedIndex];
+        const nextScheme = updateNodeAt(scheme, selectedIndex, {
+            name,
+            typeId: draft.typeId,
+            x,
+            y,
+        });
+
+        // Изменение имени/типа узла не меняет топологию — маршруты и потоки
+        // остаются актуальными. Смена координат меняет длины каналов.
+        if (Number(current?.x) === x && Number(current?.y) === y) {
+            applyNonTopologyScheme(nextScheme);
+        } else {
+            setScheme(nextScheme);
+        }
 
         setDirty(true);
         setMenuAction(null);
         setDraftError(null);
-    }, [scheme, selectedIndex, menuAction, draft]);
+    }, [scheme, selectedIndex, menuAction, draft, applyNonTopologyScheme]);
+
+    // Фактический пересчёт маршрутов (автоматические кратчайшие пути).
+    const performCalculateRoutes = useCallback(() => {
+        if (!scheme) return;
+        try {
+            const result = computeRoutes(scheme);
+            setRoutesState({ schemeRef: scheme, result, error: null });
+            setDirty(true);
+        } catch (err) {
+            setRoutesState({ schemeRef: scheme, result: null, error: err.message });
+        }
+    }, [scheme]);
+
+    // Актуальный расчёт: тот же объект схемы, для которого он выполнялся.
+    // Иначе результат устарел (показывается подсказка «выполните заново»).
+    // Устаревшая ошибка расчёта просто скрывается — показывать её нет смысла.
+    const routesCurrent =
+        routesState && routesState.schemeRef === scheme ? routesState : null;
+    const routesStale = Boolean(routesState?.result && routesState.schemeRef !== scheme);
+
+    // Кнопка «Рассчитать маршруты»: при наличии ручных маршрутов сначала
+    // спрашиваем подтверждение, так как все маршруты будут заменены.
+    const calculateRoutes = useCallback(() => {
+        if (!scheme) return;
+        if (routesCurrent?.result?.routes?.some((route) => route.manual)) {
+            setRouteRecalcConfirm(true);
+            return;
+        }
+        performCalculateRoutes();
+    }, [scheme, routesCurrent, performCalculateRoutes]);
+
+    const confirmRouteRecalc = useCallback(() => {
+        setRouteRecalcConfirm(false);
+        performCalculateRoutes();
+    }, [performCalculateRoutes]);
+
+    const cancelRouteRecalc = useCallback(() => setRouteRecalcConfirm(false), []);
+
+    // Рассчитать потоки в каналах по актуальным маршрутам и матрице трафика.
+    // Успешный расчёт, как и маршруты, — несохранённое изменение схемы.
+    const calculateFlows = useCallback(() => {
+        if (!scheme) return;
+        if (!routesCurrent?.result) {
+            setFlowState({
+                schemeRef: scheme,
+                routesRef: null,
+                result: null,
+                error: 'Сначала рассчитайте маршруты',
+            });
+            return;
+        }
+        try {
+            const result = computeFlows(scheme, routesCurrent.result);
+            setFlowState({
+                schemeRef: scheme,
+                routesRef: routesCurrent.result,
+                result,
+                error: null,
+            });
+            setDirty(true);
+        } catch (err) {
+            setFlowState({
+                schemeRef: scheme,
+                routesRef: routesCurrent.result,
+                result: null,
+                error: err.message,
+            });
+        }
+    }, [scheme, routesCurrent]);
+
+    // Актуальные потоки: расчёт выполнен для текущей схемы и текущих
+    // маршрутов. Иначе результат устарел и скрывается.
+    const flowRoutesRef = routesCurrent?.result ?? null;
+    const flowsCurrent =
+        flowState &&
+        flowState.schemeRef === scheme &&
+        flowState.routesRef === flowRoutesRef
+            ? flowState
+            : null;
+    const flowsStale = Boolean(flowState?.result && !flowsCurrent);
+
+    // ---------- Ручное редактирование маршрутов ----------
+
+    const manualRouteCount =
+        routesCurrent?.result?.routes?.filter((route) => route.manual).length ?? 0;
+
+    const editedRoute =
+        routeEditor && routesCurrent?.result?.routes?.[routeEditor.routeIndex]
+            ? routesCurrent.result.routes[routeEditor.routeIndex]
+            : null;
+
+    // Доступные следующие каналы из последнего узла редактируемого пути
+    let routeEditorOptions = [];
+    if (routeEditor && editedRoute) {
+        const lastNode = routeEditor.nodes[routeEditor.nodes.length - 1];
+        if (lastNode !== editedRoute.to) {
+            const graph = buildChannelGraph(scheme, {
+                directed: routesCurrent.result.directed,
+            });
+            routeEditorOptions = (graph.adjacency[lastNode] || []).filter(
+                (edge) => !routeEditor.nodes.includes(edge.to)
+            );
+        }
+    }
+
+    const openRouteEditor = useCallback(
+        (routeIndex) => {
+            if (!routesCurrent?.result) return;
+            const route = routesCurrent.result.routes[routeIndex];
+            if (!route) return;
+            closeMenu();
+            setRouteEditor({
+                routeIndex,
+                nodes: [...route.nodes],
+                channels: [...route.channels],
+                error: null,
+            });
+        },
+        [routesCurrent, closeMenu]
+    );
+
+    const closeRouteEditor = useCallback(() => setRouteEditor(null), []);
+
+    const truncateRouteEditor = useCallback((position) => {
+        setRouteEditor((prev) => {
+            if (!prev) return prev;
+            if (
+                !Number.isInteger(position) ||
+                position < 0 ||
+                position >= prev.nodes.length - 1
+            ) {
+                return prev;
+            }
+            return {
+                ...prev,
+                nodes: prev.nodes.slice(0, position + 1),
+                channels: prev.channels.slice(0, position),
+                error: null,
+            };
+        });
+    }, []);
+
+    const undoRouteStep = useCallback(() => {
+        setRouteEditor((prev) => {
+            if (!prev || prev.nodes.length <= 1) return prev;
+            return {
+                ...prev,
+                nodes: prev.nodes.slice(0, -1),
+                channels: prev.channels.slice(0, -1),
+                error: null,
+            };
+        });
+    }, []);
+
+    const resetRouteEditor = useCallback(() => {
+        setRouteEditor((prev) => {
+            if (!prev) return prev;
+            const route = routesCurrent?.result?.routes?.[prev.routeIndex];
+            if (!route) return prev;
+            return { ...prev, nodes: [route.from], channels: [], error: null };
+        });
+    }, [routesCurrent]);
+
+    const appendRouteChannel = useCallback(
+        (channelIndex) => {
+            if (!scheme || !routeEditor || !routesCurrent?.result) return;
+            const currentRoute =
+                routesCurrent.result.routes[routeEditor.routeIndex];
+            if (!currentRoute) return;
+
+            const nodes = routeEditor.nodes;
+            const lastNode = nodes[nodes.length - 1];
+            if (lastNode === currentRoute.to) {
+                setRouteEditor((prev) =>
+                    prev ? { ...prev, error: 'Целевой узел уже достигнут' } : prev
+                );
+                return;
+            }
+
+            const graph = buildChannelGraph(scheme, {
+                directed: routesCurrent.result.directed,
+            });
+            const edge = (graph.adjacency[lastNode] || []).find(
+                (item) =>
+                    item.channelIndex === channelIndex &&
+                    !nodes.includes(item.to)
+            );
+            if (!edge) {
+                setRouteEditor((prev) =>
+                    prev ? { ...prev, error: 'Этот переход недоступен' } : prev
+                );
+                return;
+            }
+
+            setRouteEditor((prev) =>
+                prev
+                    ? {
+                          ...prev,
+                          nodes: [...prev.nodes, edge.to],
+                          channels: [...prev.channels, channelIndex],
+                          error: null,
+                      }
+                    : prev
+            );
+        },
+        [scheme, routeEditor, routesCurrent]
+    );
+
+    const applyRouteEdit = useCallback(() => {
+        if (!scheme || !routeEditor || !routesCurrent?.result) return;
+        const currentResult = routesCurrent.result;
+        const originalRoute = currentResult.routes[routeEditor.routeIndex];
+        if (!originalRoute) {
+            setRouteEditor((prev) =>
+                prev ? { ...prev, error: 'Маршрут не найден' } : prev
+            );
+            return;
+        }
+
+        const lastNode = routeEditor.nodes[routeEditor.nodes.length - 1];
+        if (lastNode !== originalRoute.to) {
+            setRouteEditor((prev) =>
+                prev
+                    ? {
+                          ...prev,
+                          error: 'Маршрут должен заканчиваться в целевом узле',
+                      }
+                    : prev
+            );
+            return;
+        }
+
+        const samePath =
+            routeEditor.nodes.length === originalRoute.nodes.length &&
+            routeEditor.nodes.every(
+                (node, index) => node === originalRoute.nodes[index]
+            ) &&
+            routeEditor.channels.length === originalRoute.channels.length &&
+            routeEditor.channels.every(
+                (channelIndex, index) =>
+                    channelIndex === originalRoute.channels[index]
+            );
+
+        if (samePath) {
+            setRouteEditor(null);
+            return;
+        }
+
+        try {
+            const route = buildRouteFromChannels(
+                scheme,
+                originalRoute.from,
+                originalRoute.to,
+                routeEditor.channels,
+                { directed: currentResult.directed }
+            );
+            const nextResult = replaceRouteInResult(
+                currentResult,
+                routeEditor.routeIndex,
+                route
+            );
+            if (!isValidRouteResult(nextResult, scheme)) {
+                throw new Error('Полученный маршрут не согласован со схемой');
+            }
+            setRoutesState({ ...routesCurrent, result: nextResult, error: null });
+            setDirty(true);
+            setRouteEditor(null);
+        } catch (err) {
+            setRouteEditor((prev) =>
+                prev ? { ...prev, error: err.message } : prev
+            );
+        }
+    }, [scheme, routeEditor, routesCurrent]);
+
+    // Отчёт о пропускной способности строится по актуальным потокам и
+    // текущим типам каналов; отдельно в схеме он не хранится.
+    let capacityReport = null;
+    let capacityError = null;
+    if (flowsCurrent?.result) {
+        try {
+            capacityReport = computeCapacityReport(scheme, flowsCurrent.result);
+        } catch (err) {
+            capacityError = err.message;
+        }
+    }
+
+    // Задержки в каналах и узлах выводятся из актуальных маршрутов, потоков,
+    // типов и выбранной модели; отдельного результата в схеме нет.
+    let delayReport = null;
+    let delayError = null;
+    if (flowsCurrent?.result && routesCurrent?.result) {
+        try {
+            delayReport = computeDelays(
+                scheme,
+                routesCurrent.result,
+                flowsCurrent.result,
+                { model: delayModel }
+            );
+        } catch (err) {
+            delayError = err.message;
+        }
+    }
+
+    // Средняя задержка по сети — производная от текущих задержек и маршрутов;
+    // при нулевом суммарном трафике значения задержек будут null.
+    let averageDelay = null;
+    let averageDelayError = null;
+    if (delayReport && routesCurrent?.result) {
+        try {
+            averageDelay = computeAverageDelay(
+                scheme,
+                routesCurrent.result,
+                delayReport
+            );
+        } catch (err) {
+            averageDelayError = err.message;
+        }
+    }
+
+    // Стоимость сети зависит только от схемы и считается всегда, когда она
+    // загружена; от маршрутов и потоков стоимость не зависит.
+    let cost = null;
+    let costError = null;
+    if (scheme) {
+        try {
+            cost = computeCost(scheme);
+        } catch (err) {
+            costError = err.message;
+        }
+    }
+
+    const capacityNotice =
+        bandwidthNotice &&
+        bandwidthNotice.schemeRef === scheme &&
+        bandwidthNotice.flowsRef === (flowsCurrent?.result ?? null)
+            ? bandwidthNotice
+            : null;
+
+    // Автоматически назначить пропускные способности по актуальным потокам.
+    // Меняются только channels[].typeId; маршруты и потоки сохраняются.
+    const assignBandwidths = useCallback(() => {
+        if (!scheme) return;
+        if (!flowsCurrent?.result) {
+            setBandwidthNotice({
+                schemeRef: scheme,
+                flowsRef: null,
+                variant: 'error',
+                message: 'Сначала рассчитайте потоки',
+            });
+            return;
+        }
+        try {
+            const assignment = autoAssignChannelTypes(scheme, flowsCurrent.result);
+            if (assignment.changedCount === 0) {
+                setBandwidthNotice({
+                    schemeRef: scheme,
+                    flowsRef: flowsCurrent.result,
+                    variant: 'success',
+                    message: 'У всех каналов уже подходящие типы — изменений не требуется',
+                });
+                return;
+            }
+            const nextScheme = applyNonTopologyScheme({
+                ...scheme,
+                channels: assignment.channels,
+            });
+            setDirty(true);
+            setBandwidthNotice({
+                schemeRef: nextScheme,
+                flowsRef: flowsCurrent.result,
+                variant: 'success',
+                message: 'Пропускные способности назначены автоматически',
+            });
+        } catch (err) {
+            setBandwidthNotice({
+                schemeRef: scheme,
+                flowsRef: flowsCurrent.result,
+                variant: 'error',
+                message: err.message,
+            });
+        }
+    }, [scheme, flowsCurrent, applyNonTopologyScheme]);
 
     // Установить значение ячейки traffic.matrix[i][j] (и симметрично matrix[j][i]).
     const setTrafficValue = useCallback((i, j, value) => {
@@ -331,12 +844,15 @@ export default function useEditScheme(schemeName) {
             return;
         }
 
-        setScheme((prev) => updateChannelAt(prev, selectedChannelIndex, { typeId: channelDraft.typeId }));
+        // Смена типа канала не влияет на маршруты и потоки — сохраняем их
+        applyNonTopologyScheme(
+            updateChannelAt(scheme, selectedChannelIndex, { typeId: channelDraft.typeId })
+        );
 
         setDirty(true);
         setChannelMenuAction(null);
         setChannelDraftError(null);
-    }, [scheme, selectedChannelIndex, channelMenuAction, channelDraft]);
+    }, [scheme, selectedChannelIndex, channelMenuAction, channelDraft, applyNonTopologyScheme]);
 
     // Удалить выбранный канал
     const confirmDeleteChannel = useCallback(() => {
@@ -349,11 +865,24 @@ export default function useEditScheme(schemeName) {
         closeMenu();
     }, [scheme, selectedChannelIndex, closeMenu]);
 
-    // Сохранить схему на сервер (POST /update-scheme перезаписывает nodes.json)
+    // Сохранить схему на сервер (POST /update-scheme перезаписывает nodes.json).
+    // В payload попадают только актуальные расчёты: сохранённые в схеме
+    // устаревшие routeResult/flowResult отбрасываются, текущие добавляются.
     const saveScheme = useCallback(() => {
         if (!scheme || saving) return;
+        const payload = { ...scheme };
+        delete payload.routeResult;
+        delete payload.flowResult;
+        if (routesCurrent?.result) {
+            payload.routeResult = routesCurrent.result;
+        }
+        if (flowsCurrent?.result) {
+            payload.flowResult = flowsCurrent.result;
+        }
         // В загруженной схеме schemeName есть, но подстрахуемся именем из маршрута
-        const payload = scheme.schemeName ? scheme : { ...scheme, schemeName };
+        if (!payload.schemeName) {
+            payload.schemeName = schemeName;
+        }
         setSaving(true);
         setSaveError(null);
         updateScheme(payload)
@@ -366,7 +895,7 @@ export default function useEditScheme(schemeName) {
                 setSaveError(`Не удалось сохранить схему: ${err.message}`);
             })
             .finally(() => setSaving(false));
-    }, [scheme, schemeName, saving]);
+    }, [scheme, schemeName, saving, routesCurrent, flowsCurrent]);
 
     return {
         scheme,
@@ -405,5 +934,39 @@ export default function useEditScheme(schemeName) {
         applyChannelAction,
         confirmDeleteChannel,
         setTrafficValue,
+        routesResult: routesCurrent?.result ?? null,
+        routesError: routesCurrent?.error ?? null,
+        routesStale,
+        calculateRoutes,
+        routeEditor,
+        editedRoute,
+        routeEditorOptions,
+        manualRouteCount,
+        routeRecalcConfirm,
+        openRouteEditor,
+        closeRouteEditor,
+        truncateRouteEditor,
+        undoRouteStep,
+        resetRouteEditor,
+        appendRouteChannel,
+        applyRouteEdit,
+        confirmRouteRecalc,
+        cancelRouteRecalc,
+        flowResult: flowsCurrent?.result ?? null,
+        flowError: flowsCurrent?.error ?? null,
+        flowStale: flowsStale,
+        calculateFlows,
+        capacityReport,
+        capacityError,
+        capacityNotice,
+        assignBandwidths,
+        delayModel,
+        setDelayModel,
+        delayReport,
+        delayError,
+        averageDelay,
+        averageDelayError,
+        cost,
+        costError,
     };
 }

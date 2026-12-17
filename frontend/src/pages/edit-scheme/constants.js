@@ -5,6 +5,10 @@ import { API_URL } from '../network-design-form/constants.js';
 
 export const UPDATE_SCHEME_URL = API_URL + 'update-scheme';
 
+// Максимальное число узлов, для которых строится таблица маршрутов между
+// всеми парами. Больше — это уже сотни/тысячи строк и долгий расчёт.
+export const MAX_ROUTE_NODES = 100;
+
 // Геометрия карты (в координатах схемы): отступ от краёв, радиус узла
 // и размер подписи — доли размаха координат (масштабируются с данными)
 const PADDING_RATIO = 0.12;

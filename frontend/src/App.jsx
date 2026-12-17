@@ -6,9 +6,12 @@ import NetworkDesignForm from './pages/NetworkDesignForm.jsx';
 import ChooseScheme from './pages/ChooseScheme.jsx';
 import EditScheme from './pages/EditScheme.jsx';
 
+// Базовый путь из Vite (import.meta.env.BASE_URL): в production — /compnetworks/, в dev — /.
+const basename = import.meta.env.BASE_URL.replace(/\/$/, '') || '/';
+
 function App() {
 	return (
-    <Router>
+    <Router basename={basename}>
         <Routes>
             <Route path="/" element={<Start />} />
             <Route path="/new-scheme" element={<NetworkDesignForm />} />

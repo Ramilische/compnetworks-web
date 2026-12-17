@@ -18,13 +18,18 @@ or dropped; keep it concise and in English (code comments/UI stay in Russian).
 
 3. **Channel type assignment** — per-channel type selector (channel table / quick menu) (done)
 
-4. **Routing & network calculations**
-   - Build routes between every pair of nodes (all pairs at once).
-   - Calculate flows in channels.
-   - Assign bandwidths (automatically and manually).
-   - Calculate delays in channels.
-   - Calculate average network delay.
-   - Calculate cost.
+4. **Routing & network calculations** (done)
+   - Build routes between every pair of nodes (all pairs at once) (4.1).
+   - Calculate flows in channels (4.2).
+   - Assign bandwidths (automatically and manually) (4.3).
+   - Calculate delays in channels and nodes (4.4).
+   - Calculate average network delay (4.5).
+   - Calculate cost (4.5).
+
+5. **Manual route editing** (done)
+   - Per-route modal path builder (simple path over existing channels).
+   - Manual routes flagged (`manual`), saved with `routeResult`.
+   - Confirmation before automatic recalculation replaces manual routes.
 
 ## Single-prompt updates (each can be done in one prompt, Act mode)
 
@@ -65,6 +70,47 @@ or dropped; keep it concise and in English (code comments/UI stay in Russian).
 - [x] `addNode` in `edit-scheme/constants.js` — expands `traffic.matrix`
       with a new row/column of zeros
 - [x] `deleteNodeAt` already removes row/column `index` from matrix
+
+### Stage 4 — Routing & network calculations (in progress)
+- [x] **4.1 Routes** — `edit-scheme/calculations.js` (`buildChannelGraph`,
+      `computeRoutes`: Dijkstra by Euclidean channel length, all pairs, unordered by
+      default; `isValidRouteResult` for loaded data); `RoutesCard.jsx`; state in
+      `useEditScheme.js`. Limit `MAX_ROUTE_NODES` = 100 nodes. Results become stale when
+      the scheme object changes, are saved with the scheme in `routeResult` (marking
+      dirty) and loaded/validated on open. Ready for directed channels / ordered routes
+      via the `DIRECTED_CHANNELS` / `ORDERED_ROUTES` flags.
+- [x] **4.2 Flows** — `computeFlows`/`isValidFlowResult` in `calculations.js`: channel
+      flow = sum of pair intensities along the pair's route (unordered pair counted
+      once, unit = `traffic.unit`, error on unreachable pairs with non-zero traffic);
+      `FlowsCard.jsx`; `flowResult` saved/loaded like routes and stale when the scheme
+      or routes change.
+- [x] **4.3 Bandwidth** — `computeCapacityReport`/`autoAssignChannelTypes`/`toMbps` in
+      `calculations.js`: cheapest sufficient type per valid channel (pricePerMeter,
+      then smaller bandwidth, then id), zero-flow channels included, atomic error if
+      no sufficient type; `BandwidthCard.jsx` with statuses and auto-assign button;
+      manual assignment via channel menu. Type-only changes preserve current
+      route/flow results.
+- [x] **4.4 Delays** — `DelaysCard.jsx` + `computeDelays`/`computeNodeLoads`/
+      `packetSizeToMbit`/`toMbps` in `calculations.js`: per-channel and per-node delays,
+      model selector M/M/1 (default) or M/D/1; 1 кБ = 1024 bytes; node load includes all
+      nodes of the route (endpoints + transit); strict `capacity > load` required, errors
+      list offending channels/nodes. Derived live from current routes/flows/types (not
+      stored); node type/name edits preserve routes/flows.
+- [x] **4.5 Average delay & cost** — `ResultsCard.jsx` + `computeAverageDelay`/
+      `computeTotalTrafficMbps`/`computeCost` in `calculations.js`: traffic-weighted
+      average of channel + node delays (nulls when total traffic is 0); total cost =
+      node type prices + channel `pricePerMeter` × channel length; derived live (not
+      stored); cost independent of flows.
+
+### Manual route editing (done)
+- [x] `buildRouteFromChannels` / `replaceRouteInResult` in `calculations.js`;
+      `isValidRouteResult` accepts optional boolean `manual`.
+- [x] `RouteEditorModal.jsx` — step-by-step simple-path builder (current path,
+      truncate/undo/reset, choose next channel with direction considered).
+- [x] `RoutesCard` per-row «Изменить» + «вручную» marker; `RouteRecalcConfirmModal`
+      confirmation before automatic recalculation replaces manual routes.
+- [x] Manual edit marks scheme dirty and makes flows stale (recalculate flows);
+      manual routes saved/loaded inside `routeResult`.
 
 ## Conventions to keep
 - UI strings and comments in **Russian**.

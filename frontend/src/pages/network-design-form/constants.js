@@ -31,9 +31,9 @@ export const SCHEME_NAME_PATTERN = /^[\p{L}\p{N}\s_-]+$/u;
 // Размер пакета для всей сети (кБ) — значение по умолчанию
 export const DEFAULT_PACKET_SIZE_KB = 32;
 
-// Базовый URL API. В production-сборке используется относительный «/api/»
-// (см. frontend/.env.production и nginx-прокси на /api/); в dev по умолчанию —
-// локальный backend. Переопределяется переменной VITE_API_URL.
+// Базовый URL API. В production-сборке используется относительный
+// «/compnetworks/api/» (см. frontend/.env.production и nginx-прокси);
+// в dev по умолчанию — локальный backend. Переопределяется VITE_API_URL.
 const envApiUrl = import.meta.env?.VITE_API_URL;
 export const API_URL = envApiUrl || 'http://localhost:1234/api/';
 export const CREATE_SCHEME_URL = API_URL + 'create-scheme';

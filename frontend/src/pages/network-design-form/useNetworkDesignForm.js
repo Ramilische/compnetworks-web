@@ -135,6 +135,7 @@ export default function useNetworkDesignForm() {
             nodeTypes,
             traffic,
             trafficUnit,
+            packetSizeKb,
         });
 
         setSendError(null);
